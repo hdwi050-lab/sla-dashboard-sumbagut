@@ -76,7 +76,7 @@ body{font-family:'Segoe UI','Inter',sans-serif;background:linear-gradient(135deg
 
 <div class="header">
 <h1>⚡ SLA DASHBOARD KENDALA SISTEM</h1>
-<div class="subtitle">SUMBAGUT Region • <span style="color:#00ff88">⚡ Realtime</span> • Auto-refresh setiap 60 detik</div>
+<div class="subtitle">SUMBAGUT Region • <span style="color:#00ff88">⚡ Live Data</span> • Update otomatis dari Feishu Base</div>
 </div>
 
 <!-- FILTER BAR -->
@@ -177,7 +177,7 @@ body{font-family:'Segoe UI','Inter',sans-serif;background:linear-gradient(135deg
 // === EMBEDDED DATA ===
 // === REALTIME DATA FETCH ===
 // API endpoint - sesuaikan dengan Cloudflare Worker URL kamu
-const API_ENDPOINT = '/api/kendala';
+const API_ENDPOINT = './data.json';
 
 // Fallback data (jika API tidak tersedia, pakai data terakhir yang di-cache)
 let RAW_DATA = [];
@@ -187,33 +187,54 @@ let lastFetchTime = null;
 async function fetchData() {
   const loadingEl = document.getElementById('totalRecords');
   if (loadingEl) {
-    loadingEl.innerHTML = '<span class="loading">🔄 Loading data realtime...</span>';
+    loadingEl.innerHTML = '<span class="loading">🔄 Loading data dari Feishu Base...</span>';
   }
   
   try {
-    const response = await fetch(API_ENDPOINT + '?_=' + Date.now(), {
+    const response = await fetch(API_ENDPOINT + '?t=' + Date.now(), {
       method: 'GET',
       headers: { 'Accept': 'application/json' }
     });
     
     if (!response.ok) {
-      throw new Error('API error: ' + response.status);
+      throw new Error('HTTP error: ' + response.status);
     }
     
     const result = await response.json();
     
-    if (result.success && result.data) {
-      RAW_DATA = result.data;
-      lastFetchTime = new Date();
-      updateLastSyncInfo(result.count, result.cached);
-      return true;
+    // Handle both formats: 
+    // 1. API format: {success: true, data: [...], count: N}
+    // 2. Direct array format: [...]
+    let newData = [];
+    let count = 0;
+    let isCached = false;
+    
+    if (Array.isArray(result)) {
+      newData = result;
+      count = result.length;
+    } else if (result.data && Array.isArray(result.data)) {
+      newData = result.data;
+      count = result.count || result.data.length;
+      isCached = result.cached || false;
+    } else if (result.success && result.data) {
+      newData = result.data;
+      count = result.count || result.data.length;
+      isCached = result.cached || false;
     } else {
-      throw new Error(result.error || 'Unknown error');
+      throw new Error('Data format tidak dikenali');
     }
+    
+    if (newData.length === 0) {
+      throw new Error('Tidak ada data');
+    }
+    
+    RAW_DATA = newData;
+    lastFetchTime = new Date();
+    updateLastSyncInfo(count, isCached);
+    return true;
   } catch (error) {
-    console.warn('Gagal fetch data dari API:', error.message);
+    console.warn('Gagal fetch data:', error.message);
     showSyncError(error.message);
-    // Kalo gagal dan sudah ada data, tetep pake data yang ada
     if (RAW_DATA.length > 0) {
       return true;
     }
